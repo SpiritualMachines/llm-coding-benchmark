@@ -1,6 +1,6 @@
 # LLM Coding Benchmark
 
-A simple script for benchmarking and comparing large language models (LLMs).
+A simple script for benchmarking and comparing the coding ability of large language models (LLMs).
 
 Sends coding tasks to any OpenAI-compatible API, executes the returned code against a hidden test harness, and produces a numeric score. Results are saved as JSON and two runs can be compared side by side.
 
