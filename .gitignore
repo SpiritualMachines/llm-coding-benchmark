@@ -1,0 +1,25 @@
+# Benchmark results (contain full model responses — can be large)
+results_*.json
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.ruff_cache/
+
+# Virtual environment (if one is ever added)
+venv/
+.venv/
+.envrc
+
+# Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+CLAUDE.md
+claude.md
+AGENT.md
+agent.md
+results/
