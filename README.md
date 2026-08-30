@@ -1,5 +1,7 @@
 # LLM Coding Benchmark
 
+**Version:** v0.1.1
+
 A simple script for benchmarking and comparing the coding ability of large language models (LLMs).
 
 Sends coding tasks to any OpenAI-compatible API, executes the returned code against a hidden test harness, and produces a numeric score. Results are saved as JSON and two runs can be compared side by side.
@@ -86,6 +88,9 @@ Each run produces `results_{label}.json`:
 {
   "label": "mymodel",
   "timestamp": "2026-05-20T23:42:00",
+  "api": "http://127.0.0.1:8080/v1",
+  "model_requested": "default",
+  "model_reported": "qwen3.6-27b-abliterated-Q4_K_M.gguf",
   "total_score": 95,
   "max_score": 100,
   "avg_elapsed_s": 18.4,
@@ -112,4 +117,5 @@ Each run produces `results_{label}.json`:
   ```bash
   python3 benchmark.py --label mymodel --model "llama3.2:latest"
   ```
+- Each result file records both `model_requested` (your `--model` value) and `model_reported` (the `model` field the API echoed back). Backends that ignore the requested model and always report the actual loaded weights file make `model_reported` the reliable one to check.
 - Result JSON files are gitignored by default (they contain full model responses and can be large).

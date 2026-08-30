@@ -449,11 +449,16 @@ TASKS = [
 # HELPERS
 # ──────────────────────────────────────────────────────────────────────────────
 
-def call_llm(prompt: str) -> tuple[str, float]:
-    """Call the API and return (response_content, elapsed_seconds).
+def call_llm(prompt: str) -> tuple[str, float, str]:
+    """Call the API and return (response_content, elapsed_seconds, model_reported).
 
     Temperature is kept low so the model commits to an answer rather than
     hedging — we want code, not prose with caveats.
+
+    model_reported comes from the response body's "model" field rather than
+    the MODEL we sent — some backends echo whatever was requested (even the
+    "default" placeholder) instead of naming the actual loaded weights file,
+    but this is the closest thing to a ground truth the API gives us.
     """
     payload = json.dumps({
         "model": MODEL,
@@ -475,9 +480,9 @@ def call_llm(prompt: str) -> tuple[str, float]:
         with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
             data = json.loads(resp.read())
             elapsed = time.perf_counter() - t0
-            return data["choices"][0]["message"]["content"], elapsed
+            return data["choices"][0]["message"]["content"], elapsed, data.get("model", "")
     except Exception as e:
-        return f"API_ERROR: {e}", time.perf_counter() - t0
+        return f"API_ERROR: {e}", time.perf_counter() - t0, ""
 
 
 def extract_code(response: str) -> str:
@@ -633,14 +638,23 @@ def main():
     print(f"\nBenchmark — {args.label}  [{datetime.now().strftime('%Y-%m-%d %H:%M')}]")
     print(f"API: {API_BASE}  |  Model: {MODEL}\n")
 
-    results = {"label": args.label, "timestamp": datetime.now().isoformat(), "tasks": []}
+    results = {
+        "label": args.label,
+        "timestamp": datetime.now().isoformat(),
+        "api": API_BASE,
+        "model_requested": MODEL,
+        "model_reported": "",
+        "tasks": [],
+    }
     total_score = max_score = 0
     elapsed_times = []
 
     for task in TASKS:
         print(f"  {task['name']} ... ", end="", flush=True)
 
-        response, elapsed = call_llm(task["prompt"])
+        response, elapsed, model_reported = call_llm(task["prompt"])
+        if model_reported and not results["model_reported"]:
+            results["model_reported"] = model_reported
 
         if response.startswith("API_ERROR"):
             print(f"FAILED ({response})")
