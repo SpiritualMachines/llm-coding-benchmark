@@ -1,6 +1,6 @@
 # LLM Coding Benchmark
 
-**Version:** v0.1.1
+**Version:** v0.1.2
 
 A simple script for benchmarking and comparing the coding ability of large language models (LLMs).
 

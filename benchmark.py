@@ -519,8 +519,9 @@ def run_code(model_code: str, test_code: str, pass_string: str) -> dict:
     infinite loops, and rogue sys.exit() calls can't take down the benchmark
     itself. The temp file is always cleaned up, even if the process times out.
 
-    stderr is capped at 500 chars — tracebacks beyond that don't add signal
-    and make the JSON results file unwieldy.
+    stderr is capped at the last 500 chars — the tail of a traceback (the
+    exception type and message) is what score_task and the console output
+    need; the leading frames are the part that doesn't add signal.
     """
     full = model_code + "\n\n" + test_code
 
@@ -539,7 +540,7 @@ def run_code(model_code: str, test_code: str, pass_string: str) -> dict:
         return {
             "passed": passed,
             "stdout": stdout,
-            "stderr": stderr[:500] if stderr else "",
+            "stderr": stderr[-500:] if stderr else "",
             "returncode": result.returncode,
         }
     except subprocess.TimeoutExpired:
@@ -550,28 +551,54 @@ def run_code(model_code: str, test_code: str, pass_string: str) -> dict:
         os.unlink(fname)
 
 
+def _final_exception_type(stderr: str) -> str:
+    """Return the exception class name from the last line of a traceback.
+
+    Execution stops at the first uncaught exception, so this tells us whether
+    the crash was a genuine AssertionError (the model's code ran and got partway
+    through the checks) versus anything else — a NameError from empty/missing
+    code, an exception raised by the model's own logic before reaching an
+    assert, a timeout, etc. Those other cases mean nothing downstream of the
+    crash was ever verified, so they must not be scored as partial credit.
+    """
+    lines = [l for l in stderr.splitlines() if l.strip()]
+    if not lines:
+        return ""
+    match = re.match(r"^([A-Za-z_][\w.]*)\s*:", lines[-1])
+    return match.group(1) if match else lines[-1].strip()
+
+
 def score_task(task: dict, run_result: dict, syntax_ok: bool, elapsed: float) -> dict:
     """Work out the score for a completed task.
 
     Partial credit is intentional — a model that gets 6 out of 7 edge cases
     right is meaningfully better than one that gets 1. We estimate how many
-    assertion groups failed by counting 'assert' hits in the error output,
+    assertion groups failed by counting AssertionError occurrences in stderr,
     then subtract from the known total. It's not precise, but it's consistent
     across runs and good enough to distinguish models.
+
+    Partial credit only applies when the crash is a genuine AssertionError.
+    Any other exception (or a timeout, or no output at all) means the run
+    never got far enough to verify anything past the crash, so it scores zero
+    rather than being awarded partial credit inferred from stray "assert" text
+    in the traceback.
     """
     w = task["weight"]
     if not syntax_ok:
         return {"score": 0, "max": w, "breakdown": "syntax error"}
     if run_result["passed"]:
-        score = w
-        breakdown = "all tests passed"
-    else:
-        stderr = run_result["stderr"] + run_result["stdout"]
-        failed = stderr.lower().count("assertionerror") + stderr.lower().count("assert")
-        total = task["test_cases"]
-        passed_count = max(0, total - failed)
-        score = round(w * (passed_count / total))
-        breakdown = f"{passed_count}/{total} test groups passed (partial)"
+        return {"score": w, "max": w, "breakdown": "all tests passed", "elapsed_s": round(elapsed, 2)}
+
+    exc_type = _final_exception_type(run_result["stderr"])
+    if exc_type != "AssertionError":
+        label = exc_type if exc_type else "unknown failure (no diagnostic output)"
+        return {"score": 0, "max": w, "breakdown": f"failed: {label}", "elapsed_s": round(elapsed, 2)}
+
+    failed = run_result["stderr"].lower().count("assertionerror")
+    total = task["test_cases"]
+    passed_count = max(0, total - failed)
+    score = round(w * (passed_count / total))
+    breakdown = f"{passed_count}/{total} test groups passed (partial)"
     return {"score": score, "max": w, "breakdown": breakdown, "elapsed_s": round(elapsed, 2)}
 
 
