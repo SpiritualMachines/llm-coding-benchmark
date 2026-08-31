@@ -27,7 +27,7 @@ import urllib.error
 
 API_BASE = "http://127.0.0.1:8080/v1"  # override with --api
 MODEL    = "default"
-TIMEOUT  = 120  # seconds per LLM call
+TIMEOUT  = 1200  # seconds per LLM call — generous so reasoning models aren't cut off mid-thought
 EXEC_TIMEOUT = 10  # seconds per code execution
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -442,6 +442,133 @@ TASKS = [
         "pass_string": "ALL PASSED",
         "test_cases": 6,
     },
+
+    {
+        "id": "lfu_cache",
+        "name": "Task 6 — LFU Cache Implementation",
+        "weight": 25,
+        "prompt": textwrap.dedent("""\
+            Implement a Least Frequently Used (LFU) cache in Python.
+
+            Requirements:
+            - Class name: LFUCache
+            - Constructor: __init__(self, capacity: int)
+            - Methods: get(key: int) -> int  (return -1 if missing)
+                       put(key: int, value: int) -> None
+            - Both operations must be O(1) average time complexity
+            - When capacity is exceeded, evict the Least Frequently Used key
+            - If multiple keys tie for least frequently used, evict the Least
+              Recently Used among them
+            - Both get and put count as a "use" of a key, incrementing its
+              frequency and updating its recency
+            - A capacity of 0 means nothing is ever stored (put is a no-op,
+              get always returns -1)
+            - Do NOT use functools.lru_cache or any third-party library
+            - Do NOT use collections.OrderedDict or collections.Counter
+
+            Return ONLY a Python code block with no explanation.
+        """),
+        "test_code": textwrap.dedent("""\
+            import random
+
+            # Basic put/get + eviction by frequency, not recency
+            c = LFUCache(2)
+            c.put(1, 1)
+            c.put(2, 2)
+            assert c.get(1) == 1,       "get key 1"          # freq(1)=2, freq(2)=1
+            c.put(3, 3)                                       # evicts 2 (lowest freq)
+            assert c.get(2) == -1,     "freq-based eviction, not LRU"
+            assert c.get(3) == 3,      "key 3 present"        # freq(3)=2, freq(1)=2
+
+            # Tie in frequency -> evict least recently used among the tied keys
+            c.put(4, 4)                                       # freq(1)==freq(3)==2, 1 used less recently -> evict 1
+            assert c.get(1) == -1,     "tie-break evicts LRU among equal frequency"
+            assert c.get(3) == 3,      "key 3 survives tie-break"
+            assert c.get(4) == 4,      "key 4 present"
+
+            # Frequency must dominate recency, not just coincide with it —
+            # a plain LRU cache passes the two scenarios above by accident,
+            # since in those traces the lower-frequency key also happens to
+            # be the less-recently-used one. This scenario forces them apart.
+            c5 = LFUCache(2)
+            c5.put(1, 1)
+            c5.put(2, 2)
+            c5.get(1); c5.get(1); c5.get(1)    # freq(1)=4, but 1 goes stale after this
+            c5.get(2)                          # freq(2)=2, and 2 is now the most recently touched
+            c5.put(3, 3)                       # must evict 2 (lower freq) despite being touched last
+            assert c5.get(2) == -1, "frequency must dominate recency, not just correlate with it"
+            assert c5.get(1) == 1,  "high-frequency key survives despite being stale"
+
+            # Updating an existing key via put bumps its frequency too
+            c2 = LFUCache(2)
+            c2.put(1, 1)
+            c2.put(2, 2)
+            c2.put(1, 100)                                     # freq(1)=2, freq(2)=1
+            c2.put(3, 3)                                        # evicts 2, not 1
+            assert c2.get(1) == 100,   "updated value kept"
+            assert c2.get(2) == -1,    "key 2 evicted (lower freq)"
+            assert c2.get(3) == 3,     "key 3 present"
+
+            # Capacity 0 edge case
+            c3 = LFUCache(0)
+            c3.put(1, 1)
+            assert c3.get(1) == -1, "capacity 0 stores nothing"
+
+            # Capacity 1 edge case
+            c4 = LFUCache(1)
+            c4.put(1, 1)
+            c4.put(2, 2)
+            assert c4.get(1) == -1, "cap=1: first key evicted"
+            assert c4.get(2) == 2,  "cap=1: second key present"
+
+            # Randomized cross-check against a brute-force-but-obviously-correct reference
+            class _RefLFU:
+                def __init__(self, capacity):
+                    self.capacity = capacity
+                    self.data, self.freq, self.time = {}, {}, {}
+                    self.tick = 0
+
+                def get(self, key):
+                    self.tick += 1
+                    if key not in self.data:
+                        return -1
+                    self.freq[key] += 1
+                    self.time[key] = self.tick
+                    return self.data[key]
+
+                def put(self, key, value):
+                    self.tick += 1
+                    if self.capacity <= 0:
+                        return
+                    if key in self.data:
+                        self.data[key] = value
+                        self.freq[key] += 1
+                        self.time[key] = self.tick
+                        return
+                    if len(self.data) >= self.capacity:
+                        eskey = min(self.data, key=lambda k: (self.freq[k], self.time[k]))
+                        del self.data[eskey]; del self.freq[eskey]; del self.time[eskey]
+                    self.data[key] = value
+                    self.freq[key] = 1
+                    self.time[key] = self.tick
+
+            random.seed(7)
+            ref = _RefLFU(3)
+            cand = LFUCache(3)
+            for _ in range(300):
+                key = random.randint(0, 5)
+                if random.random() < 0.4:
+                    assert cand.get(key) == ref.get(key), f"mismatch on get({key})"
+                else:
+                    value = random.randint(0, 1000)
+                    cand.put(key, value)
+                    ref.put(key, value)
+
+            print("ALL PASSED")
+        """),
+        "pass_string": "ALL PASSED",
+        "test_cases": 7,
+    },
 ]
 
 
@@ -463,8 +590,8 @@ def call_llm(prompt: str) -> tuple[str, float, str]:
     payload = json.dumps({
         "model": MODEL,
         "messages": [{"role": "user", "content": prompt}],
-        "temperature": 0.1,
-        "max_tokens": 4096,
+        "temperature": 0,
+        "max_tokens": 32768,
         "stream": False,
     }).encode()
 
@@ -628,7 +755,16 @@ def compare(file_a: str, file_b: str):
 
     print(f"{'-'*60}")
     print(f"{'TOTAL':<40} {total_a:>6}/{max_total:<3} {total_b:>6}/{max_total:<3}")
-    print(f"\nAvg response time — {a['label']}: {a['avg_elapsed_s']:.1f}s  |  {b['label']}: {b['avg_elapsed_s']:.1f}s")
+
+    print(f"\n{'Time (s)':<40} {''+a['label']:>10} {''+b['label']:>10}")
+    print(f"{'-'*60}")
+    for ta, tb in zip(a["tasks"], b["tasks"]):
+        name = ta["name"][:38]
+        ea, eb = ta.get("elapsed_s", 0), tb.get("elapsed_s", 0)
+        faster = " ◄" if ea < eb else (" ►" if eb < ea else "  ")
+        print(f"{name:<40} {ea:>9.1f} {eb:>9.1f}{faster}")
+    print(f"{'-'*60}")
+    print(f"{'Avg':<40} {a['avg_elapsed_s']:>9.1f} {b['avg_elapsed_s']:>9.1f}")
 
     if total_a > total_b:
         print(f"\nWinner: {a['label']} (+{total_a - total_b} pts)")
@@ -676,6 +812,15 @@ def main():
     total_score = max_score = 0
     elapsed_times = []
 
+    out_file = f"results_{args.label}.json"
+
+    def save():
+        # Written after every task, not just at the end — a run can now take
+        # a long time (unbounded max_tokens for reasoning models), so a run
+        # interrupted partway through still leaves usable partial results.
+        with open(out_file, "w") as f:
+            json.dump(results, f, indent=2)
+
     for task in TASKS:
         print(f"  {task['name']} ... ", end="", flush=True)
 
@@ -691,6 +836,7 @@ def main():
                 "response": response, "code": "", "run": {}
             })
             max_score += task["weight"]
+            save()
             continue
 
         code = extract_code(response)
@@ -719,14 +865,12 @@ def main():
         })
         total_score += score["score"]
         max_score   += score["max"]
+        save()
 
     results["total_score"]   = total_score
     results["max_score"]     = max_score
     results["avg_elapsed_s"] = round(sum(elapsed_times) / len(elapsed_times), 2) if elapsed_times else 0
-
-    out_file = f"results_{args.label}.json"
-    with open(out_file, "w") as f:
-        json.dump(results, f, indent=2)
+    save()
 
     print(f"\nTotal: {total_score}/{max_score}")
     print(f"Saved: {out_file}")

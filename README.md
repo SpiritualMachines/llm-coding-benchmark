@@ -1,6 +1,6 @@
 # LLM Coding Benchmark
 
-**Version:** v0.1.2
+**Version:** v0.2.0
 
 A simple script for benchmarking and comparing the coding ability of large language models (LLMs).
 
@@ -59,7 +59,7 @@ python3 benchmark.py --compare results_a.json results_b.json
 
 ---
 
-## Tasks (100 pts total)
+## Tasks (125 pts total)
 
 | # | Task | Points | What it measures |
 |---|------|--------|-----------------|
@@ -68,6 +68,7 @@ python3 benchmark.py --compare results_a.json results_b.json
 | 3 | Performance Optimization | 20 | Algorithmic complexity, O(n) thinking |
 | 4 | Config Parser | 20 | Spec-following, edge cases, error handling |
 | 5 | Event Bus | 15 | OOP design, contract precision, exception isolation |
+| 6 | LFU Cache | 25 | Multi-step reasoning — frequency + recency tie-breaking, several interacting invariants that are easy to get subtly wrong |
 
 ---
 
@@ -75,8 +76,9 @@ python3 benchmark.py --compare results_a.json results_b.json
 
 - **Full pass:** full points
 - **Syntax error:** 0 points
-- **Partial:** `round(weight * passed_groups / total_groups)` — rewards models that get most of a task right
-- **Timeout:** 0 points (10s execution limit per task, 120s LLM response timeout)
+- **Partial:** `round(weight * passed_groups / total_groups)` — only awarded when the failure is a genuine `AssertionError`; any other exception (or empty/truncated output, or a timeout) scores 0, since nothing downstream of the crash was verified
+- **Timeout:** 0 points (10s execution limit per task, 1200s LLM response timeout — generous on purpose so reasoning/"thinking" models aren't cut off mid-thought)
+- Results are saved incrementally after every task, so an interrupted run still leaves usable partial results
 
 ---
 
@@ -91,8 +93,8 @@ Each run produces `results_{label}.json`:
   "api": "http://127.0.0.1:8080/v1",
   "model_requested": "default",
   "model_reported": "qwen3.6-27b-abliterated-Q4_K_M.gguf",
-  "total_score": 95,
-  "max_score": 100,
+  "total_score": 118,
+  "max_score": 125,
   "avg_elapsed_s": 18.4,
   "tasks": [
     {
